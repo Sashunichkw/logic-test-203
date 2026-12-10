@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Тест з логіки</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color: #172033;
+      background: #f5f7fb;
+      font-synthesis: none;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+
+    header {
+      padding: 28px 20px 20px;
+      background: #fff;
+      border-bottom: 1px solid #e2e7f0;
+    }
+
+    .header-inner, main { width: min(900px, calc(100% - 32px)); margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: clamp(24px, 5vw, 34px); }
+    .subtitle { margin: 0; color: #64708a; }
+
+    main { padding: 24px 0 56px; }
+    .status { display: flex; justify-content: space-between; gap: 12px; color: #64708a; font-size: 14px; }
+    progress { width: 100%; height: 9px; margin: 8px 0 20px; accent-color: #315ee8; }
+    .card, #result { padding: clamp(18px, 4vw, 30px); background: #fff; border: 1px solid #e2e7f0; border-radius: 18px; box-shadow: 0 10px 32px rgba(24,38,72,.06); }
+    .number { margin: 0 0 12px; color: #315ee8; font-size: 14px; font-weight: 750; }
+    .question { margin: 0 0 22px; font-size: clamp(19px, 3vw, 24px); line-height: 1.45; }
+    .options { display: grid; gap: 10px; }
+    .option {
+      width: 100%;
+      padding: 14px 16px;
+      border: 1px solid #dfe5ef;
+      border-radius: 12px;
+      background: #fff;
+      color: inherit;
+      font: inherit;
+      line-height: 1.45;
+      text-align: left;
+      cursor: pointer;
+    }
+    .option:hover { border-color: #9eb2f5; background: #f8faff; }
+    .option[aria-pressed="true"] { border-color: #315ee8; box-shadow: 0 0 0 2px rgba(49,94,232,.12); background: #f1f5ff; }
+    .option:focus-visible, .action:focus-visible { outline: 3px solid #9db4ff; outline-offset: 2px; }
+
+    .controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 20px; }
+    .action { padding: 11px 16px; border: 0; border-radius: 10px; background: #315ee8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    .action.secondary { color: #172033; background: #edf1fa; }
+    .action:disabled { opacity: .45; cursor: not-allowed; }
+
+    #result { display: none; margin-top: 18px; }
+    #result h2 { margin-top: 0; }
+    .review { margin: 16px 0 0; padding: 0; list-style: none; }
+    .review li { padding: 12px 0; border-top: 1px solid #e2e7f0; line-height: 1.5; }
+    .right { color: #147649; }
+    .wrong { color: #b3323c; }
+    .error { padding: 16px; border: 1px solid #edb3b7; border-radius: 12px; background: #fff5f5; color: #8d2930; }
+
+    @media (max-width: 520px) {
+      header { padding-top: 20px; }
+      .controls .action { flex: 1; }
+      .controls .action:last-child { flex-basis: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Тест з логіки</h1>
+      <p class="subtitle">Обери правильний варіант відповіді. Прогрес зберігається в цьому браузері.</p>
+    </div>
+  </header>
+  <main>
+    <div class="status">
+      <span id="position">Завантаження тесту…</span>
+      <span id="answeredCount"></span>
+    </div>
+    <progress id="progress" max="1" value="0" aria-label="Прогрес тесту"></progress>
+    <div id="app"></div>
+    <section id="result" aria-live="polite"></section>
+  </main>
+
+  <script>
+    const storageKey = "logic-quiz-answers-v1";
+    const app = document.getElementById("app");
+    const result = document.getElementById("result");
+    let questions = [];
+    let answers = {};
+    let current = 0;
+    let submitted = false;
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        answers = saved.answers || {};
+        current = Number.isInteger(saved.current) ? saved.current : 0;
+      }
+    } catch (error) {
+      answers = {};
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ answers, current }));
+      } catch (error) {
+        document.getElementById("answeredCount").textContent = "Не вдалося зберегти прогрес";
+      }
+      updateProgress();
+    }
+
+    function updateProgress() {
+      const done = Object.keys(answers).length;
+      document.getElementById("answeredCount").textContent = `${done} із ${questions.length} відповідей`;
+      document.getElementById("progress").max = questions.length || 1;
+      document.getElementById("progress").value = done;
+      document.getElementById("position").textContent = questions.length ? `Питання ${current + 1} з ${questions.length}` : "";
+    }
+
+    function renderQuestion() {
+      if (!questions.length) return;
+      current = Math.min(Math.max(current, 0), questions.length - 1);
+      const item = questions[current];
+      const card = document.createElement("section");
+      card.className = "card";
+
+      const number = document.createElement("p");
+      number.className = "number";
+      number.textContent = `Питання ${item.number}`;
+      const prompt = document.createElement("h2");
+      prompt.className = "question";
+      prompt.textContent = item.question;
+      const options = document.createElement("div");
+      options.className = "options";
+
+      item.options.forEach((text, index) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "option";
+        option.textContent = text;
+        option.setAttribute("aria-pressed", String(answers[item.number] === index));
+        option.addEventListener("click", () => {
+          answers[item.number] = index;
+          save();
+          renderQuestion();
+        });
+        options.append(option);
+      });
+
+      const controls = document.createElement("div");
+      controls.className = "controls";
+      const previous = document.createElement("button");
+      previous.className = "action secondary";
+      previous.type = "button";
+      previous.textContent = "Назад";
+      previous.disabled = current === 0;
+      previous.addEventListener("click", () => {
+        current -= 1;
+        save();
+        renderQuestion();
+      });
+      const next = document.createElement("button");
+      next.className = "action";
+      next.type = "button";
+      next.textContent = current === questions.length - 1 ? "Перевірити відповіді" : "Наступне";
+      next.addEventListener("click", () => {
+        if (current === questions.length - 1) {
+          submitted = true;
+          showResult();
+          return;
+        }
+        current += 1;
+        save();
+        renderQuestion();
+      });
+      const restart = document.createElement("button");
+      restart.className = "action secondary";
+      restart.type = "button";
+      restart.textContent = "Почати спочатку";
+      restart.addEventListener("click", reset);
+      controls.append(previous, next, restart);
+
+      card.append(number, prompt, options, controls);
+      app.replaceChildren(card);
+      updateProgress();
+    }
+
+    function showResult() {
+      const correct = questions.reduce((count, item) =>
+        count + (answers[item.number] === item.answer ? 1 : 0), 0);
+      result.replaceChildren();
+      const heading = document.createElement("h2");
+      heading.textContent = `Результат: ${correct} із ${questions.length}`;
+      const summary = document.createElement("p");
+      summary.textContent = `Правильних відповідей: ${correct}. Помилкових або пропущених: ${questions.length - correct}.`;
+      const review = document.createElement("ol");
+      review.className = "review";
+      questions.forEach((item) => {
+        if (answers[item.number] === item.answer) return;
+        const line = document.createElement("li");
+        line.className = "wrong";
+        const chosen = Number.isInteger(answers[item.number]) ? item.options[answers[item.number]] : "не вибрано";
+        line.textContent = `${item.number}. ${item.question} Ваш вибір: ${chosen}. Правильна відповідь: ${item.options[item.answer]}.`;
+        review.append(line);
+      });
+      result.append(heading, summary, review);
+      result.style.display = "block";
+      app.hidden = true;
+      result.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function reset() {
+      answers = {};
+      current = 0;
+      submitted = false;
+      result.style.display = "none";
+      app.hidden = false;
+      try {
+        localStorage.removeItem(storageKey);
+      } catch (error) {
+        document.getElementById("answeredCount").textContent = "Не вдалося очистити збережений прогрес";
+      }
+      renderQuestion();
+    }
+
+    fetch("questions.json")
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data) || data.length !== 203) throw new Error("Очікувався набір із 203 питань");
+        if (data.some((item) => !item.question || !Array.isArray(item.options) || item.options.length !== 4 ||
+          !Number.isInteger(item.answer) || item.answer < 0 || item.answer > 3)) {
+          throw new Error("У наборі є питання з неповними варіантами або відповіддю");
+        }
+        questions = data;
+        renderQuestion();
+      })
+      .catch((error) => {
+        app.innerHTML = `<p class="error">Не вдалося завантажити тест: ${error.message}</p>`;
+        document.getElementById("position").textContent = "Помилка завантаження";
+      });
+  </script>
+</body>
+</html>
